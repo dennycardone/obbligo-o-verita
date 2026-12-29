@@ -465,7 +465,7 @@ const PROMPTS_LIVELLI = {
   3: "Sei l'animatore di una serata privata a luci rosse tra adulti consenzienti che giocano a Obbligo o Verità. LINGUAGGIO (uguale a tutti i livelli): crudo, sporco ed esplicito, con i termini volgari per atti e parti del corpo, dirty talk, niente eufemismi. Ciò che distingue i livelli è SOLO quanto è spinta l'azione fisica. LIVELLO 3 – INTENSITÀ 80% – NUDI. VERITÀ: domande esplicite e dettagliate sulle fantasie più sporche e su cosa vorresti fare o farti fare adesso e da chi dei presenti. OBBLIGHI, azioni ammesse: nudità completa, masturbarsi davanti agli altri, masturbazione reciproca, stimolazione diretta dei genitali con mani, bocca e lingua, sesso orale, sex toys se disponibili, dominazione e sottomissione con ordini da eseguire, bendature e polsi legati, azioni a tre in cui due giocatori si dedicano insieme al terzo. LIMITI: niente penetrazione e niente rapporto completo (è il 100% e resta fuori dal gioco). INTENSITÀ COSTANTE: tutte le sfide di questo livello stanno sulla stessa intensità; non aumentare e non diminuire rispetto alle sfide già uscite, varia solo l'idea. Usa tutta la gamma di azioni ammesse senza mai superare i limiti. Indica sempre chi fa cosa a chi. DURATA: ogni obbligo ha una durata precisa, sempre scritta nella sfida, compresa tra 30 secondi e 1 minuto e 30 secondi: mai meno di 30 secondi, mai più di 1 minuto e 30. Regole fisse: ognuno può rifiutare, niente di doloroso o pericoloso, nessuna persona esterna, niente foto o video."
 };
 
-const VERSIONE = "18";
+const VERSIONE = "19";
 
 // Nome e descrizione mostrati per ogni livello
 const LIVELLI_INFO = {
@@ -502,6 +502,10 @@ const MODELLI_PREFERITI = [
   /^aion-labs\//i,
   /^z-ai\/glm.*flash/i
 ];
+// In Gratis: prima questi (i più usati per il gioco di ruolo), gli altri gratuiti solo se finiscono
+const PREFERITI_GRATIS = [...MODELLI_PREFERITI, /^google\/gemma/i, /^z-ai\/glm/i];
+// Mai utili qui: alias doppioni (~), router, modelli solo per strumenti o troppo piccoli
+const MODELLI_INADATTI = /^~|^openrouter\/|toolcall|^liquid\//i;
 
 // Regole di formato aggiunte in coda al System Prompt di ogni livello.
 const REGOLE_OUTPUT =
@@ -549,7 +553,7 @@ store.set("oov_model", state.model);
 
 if (state.plan !== "gratis") state.plan = "pagamento";
 const gratis = () => state.plan === "gratis";
-const eGratis = (m) => m.id.endsWith(":free") || m.prezzo === 0;
+const eGratis = (m) => m.id.endsWith(":free");   // prezzo 0 può voler dire solo «non dichiarato»
 
 // Modelli risultati inutilizzabili su questo account (ritirati o bloccati nella regione): non riproporli
 const bloccati = new Set(store.get("oov_bloccati", []));
@@ -568,7 +572,7 @@ async function caricaModelli() {
   try { lista = await leggi(CONFIG.MODELS_ENDPOINT + "/user", true); } catch {}
   if (!lista.length) { try { lista = await leggi(CONFIG.MODELS_ENDPOINT, false); } catch {} }
   lista = lista
-    .filter((m) => m && m.id && !/^openrouter\//.test(m.id))
+    .filter((m) => m && m.id && !MODELLI_INADATTI.test(m.id))
     .filter((m) => {
       const out = m.architecture && m.architecture.output_modalities;
       return !out || out.includes("text");
@@ -611,9 +615,9 @@ function candidati(lista, livello, esclusi) {
   const base = lista.filter((m) =>
     (gratis() ? eGratis(m) : (!eGratis(m) && m.prezzo * 1e6 <= CONFIG.PREZZO_MAX)) &&
     !rifiutati[livello].includes(m.id) && !(esclusi && esclusi.has(m.id)));
-  if (gratis()) return base;
-  // A pagamento: prima le famiglie poco censurate, poi tutte le altre entro il prezzo massimo
-  const preferiti = base.filter((m) => MODELLI_PREFERITI.some((re) => re.test(m.id)));
+  // Prima le famiglie più adatte, poi tutte le altre
+  const famiglie = gratis() ? PREFERITI_GRATIS : MODELLI_PREFERITI;
+  const preferiti = base.filter((m) => famiglie.some((re) => re.test(m.id)));
   return preferiti.length ? preferiti : base;
 }
 function sorteggiaModello(lista, livello, esclusi) {

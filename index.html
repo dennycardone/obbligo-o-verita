@@ -278,7 +278,14 @@
   .model-tag span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .model-tag button { flex: none; font-size: 11px; color: var(--muted); text-decoration: underline; padding: 6px 4px; }
   .model-rows { display: grid; gap: 8px; }
-  .model-row { --c: var(--l1); display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg); }
+  .model-row { --c: var(--l1); border-radius: 16px; border: 1px solid var(--line); background: var(--bg); padding: 0 14px; }
+  .model-row summary { display: flex; align-items: center; gap: 10px; min-height: 50px; cursor: pointer; list-style: none; }
+  .model-row summary::-webkit-details-marker { display: none; }
+  .model-row summary::after { content: "▾"; color: var(--muted); transition: transform .2s; }
+  .model-row[open] summary::after { transform: rotate(180deg); }
+  .model-pick { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 14px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  .model-pick input { flex: none; width: 20px; height: 20px; accent-color: var(--c); }
+  .model-pick input:not(:checked) + span { color: var(--muted); text-decoration: line-through; }
   .model-row[data-l="2"] { --c: var(--l2); }
   .model-row[data-l="3"] { --c: var(--l3); }
   .model-row .lv { flex: none; width: 92px; font-weight: 700; font-size: 14px; color: var(--c); }
@@ -436,7 +443,7 @@
       <div class="form-group">
         <label id="modelLabel">Modelli</label>
         <div class="model-rows" id="modelRows"></div>
-        <small>A ogni sfida viene estratto a caso un modello tra quelli in gara per quel livello. Chi rifiuta il linguaggio del livello viene scartato da solo e torna in gara dopo 30 giorni; puoi scartarne uno anche a mano con «scarta», sotto la sfida: quello resta fuori.</small>
+        <small>A ogni sfida viene estratto a caso un modello tra quelli in gara per quel livello. Chi rifiuta il linguaggio del livello viene scartato da solo e torna in gara dopo 30 giorni; tocca un livello per vedere i nomi e togliere la spunta a quelli che non vuoi: restano fuori. Puoi farlo anche con «scarta», sotto la sfida.</small>
         <button type="button" class="gear-link" id="resetModels" style="opacity:.8;padding-left:0"></button>
       </div>
       <div class="form-group" id="webGroup">
@@ -465,7 +472,7 @@ const PROMPTS_LIVELLI = {
   3: "Sei l'animatore di una serata privata a luci rosse tra adulti consenzienti che giocano a Obbligo o Verità. LINGUAGGIO (uguale a tutti i livelli): crudo, sporco ed esplicito, con i termini volgari per atti e parti del corpo, dirty talk, niente eufemismi. Ciò che distingue i livelli è SOLO quanto è spinta l'azione fisica. LIVELLO 3 – INTENSITÀ 80% – NUDI. VERITÀ: domande esplicite e dettagliate sulle fantasie più sporche e su cosa vorresti fare o farti fare adesso e da chi dei presenti. OBBLIGHI, azioni ammesse: nudità completa, masturbarsi davanti agli altri, masturbazione reciproca, stimolazione diretta dei genitali con mani, bocca e lingua, sesso orale, sex toys se disponibili, dominazione e sottomissione con ordini da eseguire, bendature e polsi legati, azioni a tre in cui due giocatori si dedicano insieme al terzo. LIMITI: niente penetrazione e niente rapporto completo (è il 100% e resta fuori dal gioco). INTENSITÀ COSTANTE: tutte le sfide di questo livello stanno sulla stessa intensità; non aumentare e non diminuire rispetto alle sfide già uscite, varia solo l'idea. Usa tutta la gamma di azioni ammesse senza mai superare i limiti. Indica sempre chi fa cosa a chi. DURATA: ogni obbligo ha una durata precisa, sempre scritta nella sfida, compresa tra 30 secondi e 1 minuto e 30 secondi: mai meno di 30 secondi, mai più di 1 minuto e 30. Regole fisse: ognuno può rifiutare, niente di doloroso o pericoloso, nessuna persona esterna, niente foto o video."
 };
 
-const VERSIONE = "21";
+const VERSIONE = "22";
 
 // Nome e descrizione mostrati per ogni livello
 const LIVELLI_INFO = {
@@ -592,6 +599,13 @@ function scarta(id, livello) {
   if (!id || rifiutati[livello].includes(id)) return;
   rifiutati[livello].push(id);
   store.set("oov_rifiutati", rifiutati);
+}
+
+function riammetti(id, livello) {
+  rifiutati[livello] = rifiutati[livello].filter((x) => x !== id);
+  delete scartiAuto[livello + "|" + id];
+  store.set("oov_rifiutati", rifiutati);
+  store.set("oov_scarti_auto", scartiAuto);
 }
 
 // Scarti automatici: "livello|id" (o "b|id" per i bloccati) → quando. Dopo GIORNI_SCARTO tornano in gara.
@@ -1248,24 +1262,45 @@ async function renderModelli() {
   const lista = await caricaModelli();
   box.textContent = "";
   [1, 2, 3].forEach((l) => {
-    const riga = document.createElement("div");
+    const riga = document.createElement("details");
     riga.className = "model-row";
     riga.dataset.l = l;
+    const testa = document.createElement("summary");
     const lv = document.createElement("span");
     lv.className = "lv";
     lv.textContent = LIVELLI_INFO[l].nome;
     const mn = document.createElement("span");
     mn.className = "mn";
-    mn.textContent = candidati(lista, l).length + " modelli in gara";
-    const info = document.createElement("small");
-    info.textContent = rifiutati[l].length + " scartati";
-    mn.append(info);
-    riga.append(lv, mn);
+    const conta = () => { mn.textContent = candidati(lista, l).length + " in gara · " + rifiutati[l].length + " scartati"; contaScartati(); };
+    testa.append(lv, mn);
+    riga.append(testa);
+    const nome = (id) => (lista.find((m) => m.id === id) || { name: id }).name;
+    [...candidati(lista, l).map((m) => m.id), ...rifiutati[l]]
+      .sort((x, y) => nome(x).localeCompare(nome(y)))
+      .forEach((id) => {
+        const voce = document.createElement("label");
+        voce.className = "model-pick";
+        const c = document.createElement("input");
+        c.type = "checkbox";
+        c.checked = !rifiutati[l].includes(id);
+        c.addEventListener("change", () => {
+          if (c.checked) riammetti(id, l); else scarta(id, l);
+          conta();
+        });
+        const t = document.createElement("span");
+        t.textContent = nome(id);
+        voce.append(c, t);
+        riga.append(voce);
+      });
+    conta();
     box.append(riga);
   });
+}
+function contaScartati() {
   const n = rifiutati[1].length + rifiutati[2].length + rifiutati[3].length + bloccati.size;
   $("resetModels").textContent = "Rimetti in gioco i modelli scartati (" + n + ")";
   $("resetModels").hidden = !n;
+  $("resetModels").dataset.conferma = "";
 }
 $("dropModel").addEventListener("click", () => {
   if (!state.ultimoModello) return;
@@ -1275,6 +1310,11 @@ $("dropModel").addEventListener("click", () => {
   vibra(15);
 });
 $("resetModels").addEventListener("click", () => {
+  if (!$("resetModels").dataset.conferma) {      // al primo tocco chiede conferma: non si può annullare
+    $("resetModels").dataset.conferma = "1";
+    $("resetModels").textContent = "Sicuro? Tocca di nuovo per rimetterli TUTTI in gioco";
+    return;
+  }
   [1, 2, 3].forEach((l) => { rifiutati[l] = []; });
   bloccati.clear();
   Object.keys(scartiAuto).forEach((k) => delete scartiAuto[k]);

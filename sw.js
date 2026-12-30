@@ -1,6 +1,6 @@
 // Service worker: rende l'app installabile e utilizzabile offline (solo la grafica:
 // le sfide richiedono comunque internet). Le chiamate a OpenRouter non vengono mai messe in cache.
-const CACHE_NAME = "obbligo-verita-v21";
+const CACHE_NAME = "obbligo-verita-v22";
 const ASSETS = [
   "./",
   "./index.html",
